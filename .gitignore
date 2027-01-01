@@ -1,0 +1,22 @@
+# Logs
+logs
+*.log
+pnpm-debug.log*
+
+node_modules
+dist
+dev-dist
+*.local
+
+# SDD scratch workspaces (ledger, briefs, review packages)
+.superpowers/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+
+.wrangler
+# CodeGraph index (local tooling)
+.codegraph/

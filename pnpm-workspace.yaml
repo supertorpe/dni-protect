@@ -10,3 +10,5 @@ allowBuilds:
 
 patchedDependencies:
   scanic@1.8.0: patches/scanic@1.8.0.patch
+
+minimumReleaseAge: 1440

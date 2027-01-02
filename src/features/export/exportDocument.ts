@@ -148,9 +148,24 @@ export async function exportPdf(
 /** Result of a share/download attempt. `'cancelled'` = user dismissed the share sheet. */
 export type ShareResult = 'shared' | 'downloaded' | 'cancelled'
 
+/** Trigger browser downloads for the given blobs. */
+export function downloadBlobs(blobs: Array<{ name: string; blob: Blob }>): void {
+  for (const { name, blob } of blobs) {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = name
+    a.click()
+    // Defer revocation to the next macrotask: revoking synchronously right
+    // after click() can cancel the download in some browsers (Firefox has
+    // historically not tolerated it). The click's default action starts
+    // while the URL is still live.
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+}
+
 /**
- * Share or download blobs. Uses Web Share API if available, else triggers
- * download anchors.
+ * Share blobs via Web Share API when available, else fall back to download.
  *
  * A user cancellation of the share sheet (AbortError) is a no-op, NOT a
  * failure: falling through to downloads would surprise the user with files
@@ -175,19 +190,6 @@ export async function shareOrDownload(
     }
   }
 
-  // Trigger downloads.
-  for (const { name, blob } of blobs) {
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = name
-    a.click()
-    // Defer revocation to the next macrotask: revoking synchronously right
-    // after click() can cancel the download in some browsers (Firefox has
-    // historically not tolerated it). The click's default action starts
-    // while the URL is still live.
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-  }
-
+  downloadBlobs(blobs)
   return 'downloaded'
 }

@@ -14,6 +14,7 @@ const exportApi = vi.hoisted(() => ({
   exportPng: vi.fn(),
   exportPdf: vi.fn(),
   shareOrDownload: vi.fn(),
+  downloadBlobs: vi.fn(),
   renderFinal: vi.fn(),
 }))
 
@@ -21,6 +22,7 @@ vi.mock('../../features/export/exportDocument', () => ({
   exportPng: exportApi.exportPng,
   exportPdf: exportApi.exportPdf,
   shareOrDownload: exportApi.shareOrDownload,
+  downloadBlobs: exportApi.downloadBlobs,
   renderFinal: exportApi.renderFinal,
 }))
 
@@ -89,6 +91,7 @@ beforeEach(() => {
   exportApi.exportPng.mockReset()
   exportApi.exportPdf.mockReset()
   exportApi.shareOrDownload.mockReset()
+  exportApi.downloadBlobs.mockReset()
   exportApi.renderFinal.mockReset()
   exportApi.exportPng.mockResolvedValue(new Blob([new Uint8Array([1])], { type: 'image/png' }))
   exportApi.exportPdf.mockResolvedValue(new Blob([new Uint8Array([1])], { type: 'application/pdf' }))
@@ -273,7 +276,7 @@ describe('WizardFinalStep', () => {
     })
   })
 
-  it('PDF failure logs the original error and falls back to PNG sharing', async () => {
+  it('PDF failure logs the original error and falls back to PNG download', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     exportApi.exportPdf.mockRejectedValue(new Error('pdf exploded'))
     seedBothSides()
@@ -286,10 +289,10 @@ describe('WizardFinalStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'PDF combinado' }))
 
     await vi.waitFor(() => {
-      expect(exportApi.shareOrDownload).toHaveBeenCalled()
+      expect(exportApi.downloadBlobs).toHaveBeenCalled()
     })
-    // Fallback shares the two PNGs, not the PDF.
-    expect(exportApi.shareOrDownload.mock.calls.at(-1)?.[0]).toHaveLength(2)
+    // Fallback downloads the two PNGs, not the PDF.
+    expect(exportApi.downloadBlobs.mock.calls.at(-1)?.[0]).toHaveLength(2)
     expect(
       errorSpy.mock.calls.some((call) =>
         call.some((arg) => String((arg as Error)?.message ?? arg).includes('pdf exploded')),

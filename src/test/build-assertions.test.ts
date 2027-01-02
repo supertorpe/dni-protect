@@ -75,6 +75,11 @@ describe('build assertions', () => {
       // connect-src governs — without blob: the fetch is refused and OCR
       // fails with a bare "Failed to fetch".
       expect(cspMatch![1]).toMatch(/connect-src[^;]*blob:/)
+      // The ORT WASM glue fetches the wasm engine as a data: URL (base64);
+      // without data: in connect-src the engine load is blocked by CSP in
+      // the OCR worker (browser console: "violates the following Content
+      // Security Policy directive: connect-src").
+      expect(cspMatch![1]).toMatch(/connect-src[^;]*data:/)
     }
   })
 

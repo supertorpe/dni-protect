@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show, type JSX } from 'solid-js'
 import { useT } from '../../i18n'
 import { useEditorState } from '../../models/editor-state'
-import { exportPng, exportPdf, shareOrDownload, renderFinal } from '../export/exportDocument'
+import { exportPng, exportPdf, shareOrDownload, downloadBlobs, renderFinal } from '../export/exportDocument'
 import { loadPdfOptions, savePdfOptions, type PdfOptions, type PdfPageSize } from '../export/pdfOptions'
 import { Download, FileDown, Images, Share2 } from '../../components/icons'
 import type { Side } from '../../models/types'
@@ -177,10 +177,8 @@ export function WizardFinalStep(props: WizardFinalStepProps): JSX.Element {
     setFailed(false)
     try {
       const blob = await exportPng(side)
-      const result = await shareOrDownload([{ name: SIDE_FILE[side], blob }], {
-        title: t('export.shareTitle'),
-      })
-      if (result !== 'cancelled') setDone(t('export.saved'))
+      downloadBlobs([{ name: SIDE_FILE[side], blob }])
+      setDone(t('export.saved'))
     } catch (err) {
       // Never pass raw error messages through t(): log them, show the key.
       console.error('Export failed:', err)
@@ -205,8 +203,7 @@ export function WizardFinalStep(props: WizardFinalStepProps): JSX.Element {
   /**
    * Combined-PDF flow, reachable from either menu. `from` selects which
    * icon button shows the busy spinner ('export' → Download, 'share' →
-   * Share2); the work itself is identical because shareOrDownload already
-   * unifies Web Share with the download fallback.
+   * Share2) and whether to force a download or use Web Share.
    */
   async function runPdfExport(from: 'export' | 'share', options: PdfOptions) {
     setBusy(from)
@@ -219,24 +216,32 @@ export function WizardFinalStep(props: WizardFinalStepProps): JSX.Element {
       const [front, back] = await Promise.all([exportPng('front'), exportPng('back')])
       try {
         const pdf = await exportPdf(front, back, options)
-        const result = await shareOrDownload([{ name: 'dni-copia.pdf', blob: pdf }], {
-          title: t('export.shareTitle'),
-        })
-        if (result !== 'cancelled') setDone(t('export.saved'))
+        if (from === 'export') {
+          downloadBlobs([{ name: 'dni-copia.pdf', blob: pdf }])
+          setDone(t('export.saved'))
+        } else {
+          const result = await shareOrDownload([{ name: 'dni-copia.pdf', blob: pdf }], {
+            title: t('export.shareTitle'),
+          })
+          if (result !== 'cancelled') setDone(t('export.saved'))
+        }
       } catch (err) {
         // PDF failure → PNG fallback (spec §10): never block the export.
         // Log the original failure so a PNG fallback stays distinguishable
         // from a PDF success in the only log available.
         console.error('PDF export failed, falling back to PNG:', err)
-        // A dismissed share sheet here is a cancel like everywhere else.
-        const result = await shareOrDownload(
-          [
-            { name: SIDE_FILE.front, blob: front },
-            { name: SIDE_FILE.back, blob: back },
-          ],
-          { title: t('export.shareTitle') },
-        )
-        if (result !== 'cancelled') setDone(t('export.saved'))
+        const fallback = [
+          { name: SIDE_FILE.front, blob: front },
+          { name: SIDE_FILE.back, blob: back },
+        ]
+        if (from === 'export') {
+          downloadBlobs(fallback)
+          setDone(t('export.saved'))
+        } else {
+          // A dismissed share sheet here is a cancel like everywhere else.
+          const result = await shareOrDownload(fallback, { title: t('export.shareTitle') })
+          if (result !== 'cancelled') setDone(t('export.saved'))
+        }
       }
     } catch (err) {
       // Never pass raw error messages through t(): log them, show the key.

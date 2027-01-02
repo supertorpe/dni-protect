@@ -53,7 +53,7 @@ const buildLogger: Logger = {
 // EvalError/CompileError.
 const securityHeaders = {
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://paddle-model-ecology.bj.bcebos.com https://huggingface.co; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+    "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://paddle-model-ecology.bj.bcebos.com https://huggingface.co; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'credentialless',
   'Permissions-Policy': 'camera=(self)',
@@ -85,7 +85,13 @@ export default defineConfig({
         // Precache app shell only. Worker chunks (~11 MB each) and ORT wasm
         // (~81 MB) are fetched at runtime — workbox refuses files > 2 MiB by
         // default, and precaching them would bloat the install.
-        globPatterns: ['**/*.{js,css,html,svg,png,jpeg,webp}'],
+        globPatterns: [
+          '**/*.{js,css,html,svg,png,jpeg,webp}',
+          // DP-01: these two were offline gaps (neither matched the brace
+          // glob; manifest.webmanifest is added separately by the plugin).
+          'favicon.ico',
+          'site.webmanifest',
+        ],
         globIgnores: ['**/worker-*.js', '**/*worker*.js'],
         runtimeCaching: [
           {
@@ -119,6 +125,32 @@ export default defineConfig({
               networkTimeoutSeconds: 10,
             },
           },
+          {
+            // OCR/detection worker chunks (~11 MB each). Runtime-cached, not
+            // precached, to keep the install bundle small (see globIgnores):
+            // the first controlled load fetches them through the SW, after
+            // which a cold offline restart loads them from Cache Storage
+            // (DP-01 audit fix). Content-hashed filenames make CacheFirst
+            // safe — a new build is a new URL, so stale bytes are impossible.
+            urlPattern: /\/assets\/.*worker.*\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'worker-chunks',
+              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+          {
+            // ORT glue module — the .wasm half already has its own entry
+            // (above), the .mjs half was the DP-01 gap. URLs are
+            // version-keyed (/ort/<semver>/, F-07), so CacheFirst can never
+            // pair stale glue with fresh wasm.
+            urlPattern: /\/ort\/.*\.mjs$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ort-glue',
+              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
         ],
       },
     }),
@@ -136,6 +168,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Playwright specs live in tests/privacy (*.spec.ts) and must not be
+    // collected here; every vitest test lives under src/.
+    include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test/setup.ts'],
     coverage: {
       provider: 'v8',

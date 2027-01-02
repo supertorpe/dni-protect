@@ -299,4 +299,105 @@ describe('build assertions', () => {
     expect(engineSrc).not.toContain("wasmPaths: '/ort/'")
     expect(engineSrc).toContain('ORT_WASM_BASE')
   })
+
+  it('CSP includes form-action none (DP-02 defense-in-depth)', () => {
+    // No HTML form exists in the app today (audit-verified); form-action is
+    // not covered by default-src, so pin it explicitly in both CSP sources.
+    for (const path of [join(root, 'public', '_headers'), join(root, 'vite.config.ts')]) {
+      const content = readFileSync(path, 'utf-8')
+      const cspMatch = content.match(/['"]?Content-Security-Policy['"]?\s*:\s*(.+)/)
+      expect(cspMatch, `${path} has no CSP`).toBeTruthy()
+      expect(cspMatch![1], path).toMatch(/form-action 'none'/)
+    }
+  })
+
+  it('form-action none is safe: no HTML form exists anywhere in the app', () => {
+    // Contract pair with the pin above (spec §5): form-action 'none' blocks
+    // every form submission, so the moment an HTML form lands in src/ or
+    // index.html this must fail — forcing a conscious CSP re-decision
+    // instead of a silently broken feature. (A test that deliberately adds
+    // a form fixture must update the CSP in the same change.)
+    // Literal assembled from fragments: this file walks all of src/,
+    // including itself (same technique as the cdnHosts scan above).
+    const formTag = ['<', 'form'].join('')
+    const walk = (dir: string): string[] => {
+      const hits: string[] = []
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) hits.push(...walk(full))
+        else if (/\.(ts|tsx)$/.test(entry.name) && readFileSync(full, 'utf-8').includes(formTag))
+          hits.push(full)
+      }
+      return hits
+    }
+    expect(walk(join(root, 'src'))).toEqual([])
+    expect(readFileSync(join(root, 'index.html'), 'utf-8')).not.toContain(formTag)
+  })
+
+  it('offline caching routes and precache globs exist (DP-01)', () => {
+    const config = readFileSync(join(root, 'vite.config.ts'), 'utf-8')
+    // Unique cache names double as route pins (Workbox serializes them
+    // verbatim into dist/sw.js — see the next assertion).
+    expect(config).toContain("cacheName: 'worker-chunks'")
+    expect(config).toContain("cacheName: 'ort-glue'")
+    // favicon.ico and site.webmanifest were precache gaps (audit T-10).
+    expect(config).toContain("'favicon.ico'")
+    expect(config).toContain("'site.webmanifest'")
+  })
+
+  it('dist/sw.js registers the offline routes post-build', () => {
+    const swPath = join(root, 'dist', 'sw.js')
+    if (!existsSync(swPath)) return // fresh checkouts skip until build
+    const sw = readFileSync(swPath, 'utf-8')
+    expect(sw).toContain('worker-chunks')
+    expect(sw).toContain('ort-glue')
+    expect(sw).toContain('favicon.ico')
+    expect(sw).toContain('site.webmanifest')
+  })
+
+  it('dist external hosts exactly match the pinned allowlist (egress surface)', () => {
+    // Exact set, not a subset: a NEW host (benign or not) must fail here so
+    // the egress surface changes only by conscious edit of this list.
+    // jsdelivr appears solely as CSP-blocked vendor fallback defaults
+    // (audit DP-05); bit.ly is Workbox's console.warn help text inside
+    // workbox-3a3a58c4.js (never requested); purl.org and
+    // realfavicongenerator.net are inert credits inside public/favicon.svg;
+    // the rest are inert license/doc comments.
+    // The jsdelivr literal is assembled from fragments: this file is walked
+    // by the bare-CDN scan above, which must not match its own pin.
+    const allowed = [
+      'bit.ly',
+      'cdn.jsdelivr.' + 'net',
+      'github.com',
+      'huggingface.co',
+      'paddle-model-ecology.bj.bcebos.com',
+      'purl.org',
+      'realfavicongenerator.net',
+      'rolldown.rs',
+      'tailwindcss.com',
+      'web.dev',
+      'www.apache.org',
+      'www.w3.org',
+    ]
+    const distDir = join(root, 'dist')
+    if (!existsSync(distDir)) return // fresh checkouts skip until build
+    const hosts = new Set<string>()
+    const collect = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) collect(full)
+        // Every TEXT asset type in dist (spec §3.3): binary files (favicon.ico,
+        // wasm, images that are not svg) cannot carry scannable URLs.
+        else if (/\.(js|mjs|css|html|webmanifest|svg|txt|json|map|xml)$/.test(entry.name)) {
+          const text = readFileSync(full, 'utf-8')
+          for (const m of text.matchAll(/https?:\/\/([A-Za-z0-9.-]+)/g)) hosts.add(m[1])
+        }
+      }
+    }
+    collect(distDir)
+    // Set-equality with both sides sorted (pushback P3): a future host added
+    // out of order must not fail the test — content, not array order, is the
+    // contract.
+    expect([...hosts].sort()).toEqual([...allowed].sort())
+  })
 })

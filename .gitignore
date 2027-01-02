@@ -20,3 +20,11 @@ dev-dist
 .wrangler
 # CodeGraph index (local tooling)
 .codegraph/
+
+# Audit DP-06: untracked sample documents live here, never in git
+/fixtures/
+/*.jpeg
+/*.jpg
+# Playwright artifacts (introduced by the privacy suite)
+/test-results/
+/playwright-report/

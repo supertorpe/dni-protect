@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Least-privilege token (review re-grade: this workflow runs pnpm install,
+# so the default-privilege GITHUB_TOKEN must not be writable by the job).
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Build first: dist-assertions skip on a fresh checkout; building first
+      # makes them run against fresh output (spec §3.3 ordering ruling).
+      - run: pnpm build
+      - run: pnpm test:run
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test

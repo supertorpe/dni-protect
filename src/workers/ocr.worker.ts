@@ -252,6 +252,23 @@ self.onmessage = async (event: MessageEvent<OcrRequest>) => {
     cancelled.add(data.id)
     return
   }
+  if (data.type === 'warmup') {
+    const run = runQueue.then(async () => {
+      if (cancelled.delete(data.id)) {
+        self.postMessage(workerError(data.id, new Error('OCR request cancelled')))
+        return
+      }
+      try {
+        await getOcrEngine(data.highAccuracy)
+        self.postMessage({ type: 'ready', id: data.id } satisfies OcrResponse)
+      } catch (err) {
+        self.postMessage(workerError(data.id, err))
+      }
+    })
+    runQueue = run.catch(() => undefined)
+    await run
+    return
+  }
   if (data.type !== 'run') return
   const run = runQueue.then(async () => {
     if (cancelled.delete(data.id)) {

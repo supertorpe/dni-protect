@@ -23,6 +23,7 @@ export const DEFAULT_WATERMARK: WatermarkState = {
   w: 0.8,
   h: 0.3,
   fontSize: 0.045,
+  rotation: 0,
 }
 export const WATERMARK_FONT_MIN = 0.02
 export const WATERMARK_FONT_MAX = 0.15

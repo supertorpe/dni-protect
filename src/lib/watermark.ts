@@ -40,8 +40,19 @@ export function drawWatermark(
   const centerY = boxY + boxH / 2
   const startY = centerY - ((lines.length - 1) * lineHeight) / 2
 
-  for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], centerX, startY + i * lineHeight)
+  const rotation = wm.rotation || 0
+  if (rotation !== 0) {
+    ctx.save()
+    ctx.translate(centerX, centerY)
+    ctx.rotate((rotation * Math.PI) / 180)
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], 0, startY - centerY + i * lineHeight)
+    }
+    ctx.restore()
+  } else {
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], centerX, startY + i * lineHeight)
+    }
   }
 }
 

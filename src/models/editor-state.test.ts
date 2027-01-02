@@ -19,6 +19,7 @@ vi.mock('../services/ocr/ocr.service', () => {
   return {
     runOcr: vi.fn().mockResolvedValue({ fields: [], mrz: null, pass: 'normal', durationMs: 1 }),
     terminateOcr: vi.fn(),
+    cancelOcr: vi.fn(),
     OcrTerminatedError,
   }
 })

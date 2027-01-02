@@ -143,3 +143,32 @@ export function terminateOcr(): void {
   channel.terminate((_id, handler) => handler({ type: 'terminated' }))
   progressCallbacks.clear()
 }
+
+/**
+ * Cancel in-flight OCR requests but keep the worker (and its loaded
+ * engine/models) alive. Used on wizard reset so the next capture can reuse
+ * the warm worker instead of re-downloading bundles/models.
+ */
+export function cancelOcr(): void {
+  channel.cancelAll((_id, handler) => handler({ type: 'terminated' }))
+  progressCallbacks.clear()
+}
+
+/**
+ * Warm the OCR worker/engine in the background (downloads JS bundle + models).
+ * Fire-and-forget: errors are ignored because the real OCR run will surface
+ * them later.
+ */
+export function warmOcr(highAccuracy = false): void {
+  if (typeof Worker === 'undefined') return
+  const id = `ocr-warm-${Date.now()}-${nextId++}`
+  const w = channel.getWorker()
+  channel.register(id, () => {
+    /* ready/error — nothing to do */
+  })
+  try {
+    w.postMessage({ type: 'warmup', id, highAccuracy })
+  } catch {
+    channel.unregister(id)
+  }
+}

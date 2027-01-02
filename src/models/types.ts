@@ -31,7 +31,7 @@ export interface RedactionBar {
 /**
  * Watermark placement (spec §7.2): a movable/resizable box on the corrected
  * canvas, same normalized 0–1 convention as redaction bars, plus the font
- * size as a fraction of canvas width.
+ * size as a fraction of canvas width and a rotation in degrees.
  */
 export interface WatermarkState {
   text: string
@@ -40,6 +40,8 @@ export interface WatermarkState {
   w: number
   h: number
   fontSize: number
+  /** Clockwise rotation in degrees around the box center. */
+  rotation: number
 }
 
 export interface DetectedField {

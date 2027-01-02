@@ -21,7 +21,9 @@ export type OcrRunRequest = {
   highAccuracy: boolean
 }
 
-export type OcrRequest = OcrRunRequest | CancelRequest
+export type OcrWarmupRequest = { type: 'warmup'; id: string; highAccuracy: boolean }
+
+export type OcrRequest = OcrRunRequest | OcrWarmupRequest | CancelRequest
 
 /** Ask the worker to drop a still-queued request (F-15). A run already
  *  inside the SDK cannot be aborted (no AbortSignal primitive); the
@@ -31,6 +33,7 @@ export type CancelRequest = { type: 'cancel'; id: string }
 export type OcrResponse =
   | { type: 'progress'; id: string; stage: string; /** Overall 0..100, when known. */ percent?: number }
   | { type: 'result'; id: string; result: OcrResult }
+  | { type: 'ready'; id: string }
   | WorkerErrorData
 
 // --- Document-detection worker ---

@@ -120,57 +120,22 @@ describe('BarOverlay', () => {
     expect(rect.h).toBe(0.1)
   })
 
-  it('removes a bar when its delete chip is clicked (selection model)', () => {
-    // The chip only exists on the selected bar: select first, then click ×.
-    const { bars, onBarRemove } = setup()
-    const barEl = bars()[0]
-    firePointer(barEl, 'pointerdown', 250, 150)
-    const chip = barEl.querySelector('button[aria-label]') as HTMLButtonElement | null
-    expect(chip).not.toBeNull()
-    chip!.click()
-    expect(onBarRemove).toHaveBeenCalledWith('bar-1')
-  })
-
-  it('positions the delete chip above the bar, never overlapping it', () => {
-    const { bars } = setup()
-    firePointer(bars()[0], 'pointerdown', 250, 150)
-    const chip = bars()[0].querySelector('button[aria-label]') as HTMLElement
-    // Bar-relative offset: the chip sits 36px above the bar's top edge,
-    // leaving the whole bar free to grab for moving/resizing. (Stage
-    // percentages here would resolve against the bar's own height and
-    // drop the chip onto the bar.)
-    expect(chip.parentElement!.style.top).toBe('-36px')
-  })
-
-  it('flips the delete chip below a bar hugging the top edge', () => {
-    const { bars } = setup([makeBar({ y: 0.05, h: 0.05 })])
-    firePointer(bars()[0], 'pointerdown', 250, 150)
-    const chip = bars()[0].querySelector('button[aria-label]') as HTMLElement
-    expect(chip.parentElement!.style.top).toBe('calc(100% + 4px)')
-  })
-
-  it('pressing the delete chip never arms a move-drag', () => {
-    const { bars, onBarMove, onBarRemove } = setup()
-    const barEl = bars()[0]
-    firePointer(barEl, 'pointerdown', 250, 150) // selects
-    firePointer(barEl, 'pointerup', 250, 150)
-    const chip = barEl.querySelector('button[aria-label]') as HTMLButtonElement
-    // Pressing the chip must NOT arm the move-drag (the old bug: one intent
-    // fired another). The wrapper eats pointerdown; a stray pointermove
-    // after the press must not move the bar either.
-    firePointer(chip, 'pointerdown', 250, 120)
-    firePointer(chip, 'pointermove', 250 + 80, 120 + 60)
-    firePointer(chip, 'pointerup', 250 + 80, 120 + 60)
-    expect(onBarMove).not.toHaveBeenCalled()
-    chip.click()
-    expect(onBarRemove).toHaveBeenCalledWith('bar-1')
+  it('shows 8 resize handles only on the selected bar', () => {
+    const twoBars = [makeBar({ id: 'bar-1' }), makeBar({ id: 'bar-2', x: 0.1, y: 0.1 })]
+    const { bars: rendered } = setup(twoBars)
+    const [bar1, bar2] = rendered()
+    expect(bar1.querySelectorAll('[aria-hidden="true"]').length).toBe(0)
+    firePointer(bar1, 'pointerdown', 250, 150)
+    // 8 handles on selected bar.
+    expect(bar1.querySelectorAll('[aria-hidden="true"]').length).toBe(8)
+    expect(bar2.querySelectorAll('[aria-hidden="true"]').length).toBe(0)
   })
 
   it('resize handle drags w/h (bottom-right corner, display 500x300)', () => {
     const { bars, onBarMove } = setup()
     const barEl = bars()[0]
-    firePointer(barEl, 'pointerdown', 250, 150) // select → handle appears
-    const handle = barEl.querySelector('.cursor-nwse-resize') as HTMLElement
+    firePointer(barEl, 'pointerdown', 250, 150) // select → handles appear
+    const handle = barEl.querySelector('[style*="cursor: nwse-resize"][style*="bottom: -34px"][style*="right: -34px"]') as HTMLElement
     expect(handle).not.toBeNull()
     // Drag the corner down-right: +100px / 500 = +0.2 w; +60px / 300 = +0.2 h
     firePointer(handle, 'pointerdown', 450, 250)
@@ -185,11 +150,29 @@ describe('BarOverlay', () => {
     expect(rect.h).toBeCloseTo(0.3, 6)
   })
 
+  it('resize from top-left adjusts x/y/w/h', () => {
+    const { bars, onBarMove } = setup()
+    const barEl = bars()[0]
+    firePointer(barEl, 'pointerdown', 250, 150) // select
+    const handle = barEl.querySelector('[style*="cursor: nwse-resize"][style*="top: -34px"][style*="left: -34px"]') as HTMLElement
+    expect(handle).not.toBeNull()
+    // Drag top-left inward by +50px x / +30px y => x increases, w decreases
+    firePointer(handle, 'pointerdown', 200, 120)
+    firePointer(handle, 'pointermove', 250, 150)
+    const [, rect] = onBarMove.mock.calls[0]
+    expect(rect.x).toBeCloseTo(0.4, 6)
+    expect(rect.w).toBeCloseTo(0.1, 6)
+    // h went from 0.1 down by 0.1 => 0.0, clamped to MIN_BAR_SIZE 0.02 and
+    // y adjusted to keep the bottom edge fixed.
+    expect(rect.h).toBe(0.02)
+    expect(rect.y).toBeCloseTo(0.48, 6)
+  })
+
   it('enforces minimum resize size', () => {
     const { bars, onBarMove } = setup([makeBar({ x: 0.2, y: 0.2, w: 0.3, h: 0.2 })])
     const barEl = bars()[0]
     firePointer(barEl, 'pointerdown', 250, 150) // select
-    const handle = barEl.querySelector('.cursor-nwse-resize') as HTMLElement
+    const handle = barEl.querySelector('[style*="cursor: nwse-resize"][style*="bottom: -34px"][style*="right: -34px"]') as HTMLElement
     // Drag the corner far up-left: w and h clamp to 0.02
     firePointer(handle, 'pointerdown', 350, 200)
     firePointer(handle, 'pointermove', 100, 50)
@@ -202,20 +185,18 @@ describe('BarOverlay', () => {
     })
   })
 
-  it('no controls on unselected bars; a tap selects and never moves', () => {
+  it('no handles on unselected bars; a tap selects and never moves', () => {
     const { bars, onBarMove } = setup()
     const barEl = bars()[0]
     // Nothing shows before the first tap.
-    expect(barEl.querySelector('.cursor-nwse-resize')).toBeNull()
-    expect(barEl.querySelector('button[aria-label]')).toBeNull()
+    expect(barEl.querySelectorAll('[aria-hidden="true"]').length).toBe(0)
     // A tap (press + release without travel) selects but never nudges.
     firePointer(barEl, 'pointerdown', 250, 150)
     firePointer(barEl, 'pointermove', 251, 151) // 1.4px < 4px threshold
     firePointer(barEl, 'pointerup', 251, 151)
     expect(onBarMove).not.toHaveBeenCalled()
-    // …and now the controls exist.
-    expect(barEl.querySelector('.cursor-nwse-resize')).not.toBeNull()
-    expect(barEl.querySelector('button[aria-label]')).not.toBeNull()
+    // …and now the handles exist.
+    expect(barEl.querySelectorAll('[aria-hidden="true"]').length).toBe(8)
   })
 
   it('a sub-threshold move does not drag; past it, the full delta applies', () => {
@@ -247,34 +228,14 @@ describe('BarOverlay', () => {
     const [bar1, bar2] = rendered()
     firePointer(bar1, 'pointerdown', 250, 150) // select bar-1
     firePointer(bar1, 'pointerup', 250, 150)
-    expect(bar1.querySelector('button[aria-label]')).not.toBeNull()
+    expect(bar1.querySelectorAll('[aria-hidden="true"]').length).toBe(8)
     firePointer(bar2, 'pointerdown', 300, 180) // select bar-2
     firePointer(bar2, 'pointerup', 300, 180)
-    expect(bar1.querySelector('button[aria-label]')).toBeNull()
-    expect(bar2.querySelector('button[aria-label]')).not.toBeNull()
+    expect(bar1.querySelectorAll('[aria-hidden="true"]').length).toBe(0)
+    expect(bar2.querySelectorAll('[aria-hidden="true"]').length).toBe(8)
     // Press on the stage background (the overlay root itself) deselects.
     const overlay = bar1.parentElement! // BarOverlay's root div
     firePointer(overlay, 'pointerdown', 10, 10)
-    expect(bar2.querySelector('button[aria-label]')).toBeNull()
-  })
-
-  it('Escape deselects the selection', () => {
-    const { bars } = setup()
-    const barEl = bars()[0]
-    firePointer(barEl, 'pointerdown', 250, 150)
-    expect(barEl.querySelector('button[aria-label]')).not.toBeNull()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-    expect(barEl.querySelector('button[aria-label]')).toBeNull()
-  })
-
-  it('deselects automatically when the bar is removed', () => {
-    const { bars, onBarRemove } = setup([makeBar()])
-    const barEl = bars()[0]
-    firePointer(barEl, 'pointerdown', 250, 150) // select
-    ;(barEl.querySelector('button[aria-label]') as HTMLButtonElement).click() // remove
-    expect(onBarRemove).toHaveBeenCalledWith('bar-1')
-    // Selection pointed at a gone bar: re-selecting is needed for controls,
-    // but a stale selection must never leave a floating chip.
-    // (The chip is gone with the bar; the signal self-clears.)
+    expect(bar2.querySelectorAll('[aria-hidden="true"]').length).toBe(0)
   })
 })

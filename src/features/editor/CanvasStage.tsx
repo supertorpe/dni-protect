@@ -12,6 +12,8 @@ interface CanvasStageProps {
   watermark: WatermarkState
   onBarMove: (id: string, rect: { x: number; y: number; w: number; h: number }) => void
   onBarRemove: (id: string) => void
+  selectedBarId?: string | null
+  onBarSelect?: (id: string | null) => void
   onWatermarkPatch: (patch: Partial<WatermarkState>) => void
 }
 
@@ -66,6 +68,7 @@ export function CanvasStage(props: CanvasStageProps) {
     void wm.w
     void wm.h
     void wm.fontSize
+    void wm.rotation
 
     const canvas = watermarkCanvasRef
     if (!canvas || !crop) return
@@ -101,6 +104,8 @@ export function CanvasStage(props: CanvasStageProps) {
         canvasSize={canvasSize()}
         onBarMove={props.onBarMove}
         onBarRemove={props.onBarRemove}
+        selectedId={props.selectedBarId}
+        onSelect={props.onBarSelect}
       />
       {/* Above the bars: the watermark must read over redactions, as in
           the export. pointer-events-none so bar drags keep working. */}

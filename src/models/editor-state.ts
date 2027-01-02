@@ -5,7 +5,7 @@ import { CONFIDENCE_FLOOR, DEFAULT_WATERMARK } from './constants'
 import { useSettings } from './settings'
 import { detectDocument } from '../services/document-detection.service'
 import { cropDocument, findHomography, applyHomography } from '../services/warpPerspective'
-import { runOcr, terminateOcr, OcrTerminatedError } from '../services/ocr/ocr.service'
+import { runOcr, terminateOcr, cancelOcr, OcrTerminatedError } from '../services/ocr/ocr.service'
 import { defaultBarsForSide } from './defaults'
 import {
   barFromField,
@@ -790,5 +790,7 @@ export function wizardReset(): void {
   setError(null)
   setProcessing(false)
   setWizard(createWizardState())
-  terminateOcr()
+  // Keep the worker/engine warm so the next capture doesn't re-download
+  // bundles/models; just drop in-flight requests.
+  cancelOcr()
 }

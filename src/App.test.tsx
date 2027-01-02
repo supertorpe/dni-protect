@@ -17,6 +17,7 @@ vi.mock('./services/document-detection.service', () => ({
     width: 1000,
     height: 600,
   }),
+  warmupDetection: vi.fn().mockResolvedValue(true),
 }))
 vi.mock('./services/ocr/ocr.service', () => {
   class OcrTerminatedError extends Error {
@@ -28,6 +29,8 @@ vi.mock('./services/ocr/ocr.service', () => {
   return {
     runOcr: vi.fn().mockResolvedValue({ fields: [], mrz: null, pass: 'normal', durationMs: 1 }),
     terminateOcr: vi.fn(),
+    cancelOcr: vi.fn(),
+    warmOcr: vi.fn(),
     OcrTerminatedError,
   }
 })

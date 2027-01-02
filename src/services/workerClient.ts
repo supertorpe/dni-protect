@@ -87,4 +87,21 @@ export class WorkerChannel<Settlement> {
     }
     this.pending.clear()
   }
+
+  /**
+   * Settle and clear every pending request without terminating the worker.
+   * Used to drop in-flight work (e.g. wizard reset) while keeping the
+   * worker — and its loaded engine/models — warm for the next run.
+   */
+  cancelAll(settle: (id: string, handler: (data: Settlement) => void) => void): void {
+    for (const [id, handler] of [...this.pending]) {
+      try {
+        this.worker?.postMessage({ type: 'cancel', id })
+      } catch {
+        /* worker already gone: nothing to cancel */
+      }
+      settle(id, handler)
+    }
+    this.pending.clear()
+  }
 }

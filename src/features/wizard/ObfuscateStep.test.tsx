@@ -182,6 +182,34 @@ describe('ObfuscateStep', () => {
     })
   })
 
+  it('toggles add-bar to remove-bar when a bar is selected', () => {
+    // Seed one bar so we can select it.
+    seedEditorState({
+      bars: {
+        front: [{ id: 'bar-1', side: 'front', x: 0.3, y: 0.4, w: 0.2, h: 0.1, source: 'manual' }],
+        back: [],
+      },
+    })
+    const { container } = setup()
+
+    const addBtn = buttonByText(container, 'Añadir barra')
+    // Select the bar (pointerdown on the bar element).
+    const barEl = container.querySelector('.cursor-move') as HTMLElement
+    expect(barEl).not.toBeNull()
+    barEl.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 250, clientY: 150 }))
+
+    // Button becomes "Quitar barra" with red styling.
+    expect(addBtn.textContent).toContain('Quitar')
+    expect(addBtn.className).toContain('border-red-500')
+    expect(addBtn.className).toContain('text-red-600')
+
+    // Clicking removes the selected bar.
+    fireEvent.click(addBtn)
+    expect(state.bars().front).toHaveLength(0)
+    // Button returns to add mode.
+    expect(addBtn.textContent).toContain('Añadir barra')
+  })
+
   it('reset restores the side default bars', () => {
     seedEditorState({ bars: {
       front: [

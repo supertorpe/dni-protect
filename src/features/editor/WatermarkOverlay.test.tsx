@@ -99,7 +99,7 @@ describe('WatermarkOverlay', () => {
     const wm: WatermarkState = { ...DEFAULT_WATERMARK, text: 'KOPIA', x: 0.1, y: 0.1, w: 0.4, h: 0.4 }
     const { root, onPatch } = setup(wm)
     stubRect(root, DISPLAY.width, DISPLAY.height)
-    const handle = root.querySelector('.cursor-nwse-resize') as HTMLElement
+    const handle = root.querySelector('[style*="cursor: nwse-resize"][style*="bottom: -34px"][style*="right: -34px"]') as HTMLElement
 
     firePointer(handle, 'pointerdown', 200, 100)
     // +20px wide on a 400px display → +0.05 w; +12px tall on 240 → +0.05 h.
@@ -113,7 +113,7 @@ describe('WatermarkOverlay', () => {
     const wm: WatermarkState = { ...DEFAULT_WATERMARK, text: 'KOPIA', x: 0.1, y: 0.1, w: 0.05, h: 0.05 }
     const { root, onPatch } = setup(wm)
     stubRect(root, DISPLAY.width, DISPLAY.height)
-    const handle = root.querySelector('.cursor-nwse-resize') as HTMLElement
+    const handle = root.querySelector('[style*="cursor: nwse-resize"][style*="bottom: -34px"][style*="right: -34px"]') as HTMLElement
 
     firePointer(handle, 'pointerdown', 100, 100)
     firePointer(root, 'pointermove', -10000, -10000)
@@ -149,7 +149,7 @@ describe('WatermarkOverlay', () => {
     const wm: WatermarkState = { ...DEFAULT_WATERMARK, text: 'KOPIA', x: 0.1, y: 0.1, w: 0.4, h: 0.4 }
     const { root, onPatch } = setupReactive(wm)
     stubRect(root, DISPLAY.width, DISPLAY.height)
-    const handle = root.querySelector('.cursor-nwse-resize') as HTMLElement
+    const handle = root.querySelector('[style*="cursor: nwse-resize"][style*="bottom: -34px"][style*="right: -34px"]') as HTMLElement
 
     firePointer(handle, 'pointerdown', 200, 100)
     // +20px wide / +12px tall → w/h 0.45.
@@ -158,6 +158,8 @@ describe('WatermarkOverlay', () => {
     firePointer(root, 'pointermove', 210, 106)
 
     expect(onPatch).toHaveBeenCalledTimes(2)
+    expect(onPatch.mock.calls[0][0].w).toBeCloseTo(0.45, 6)
+    expect(onPatch.mock.calls[0][0].h).toBeCloseTo(0.45, 6)
     expect(onPatch.mock.calls[1][0].w).toBeCloseTo(0.425, 6)
     expect(onPatch.mock.calls[1][0].h).toBeCloseTo(0.425, 6)
   })
@@ -176,6 +178,25 @@ describe('WatermarkOverlay', () => {
     firePointer(root, 'pointermove', 300, 300)
 
     expect(onPatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('rotates via the rotate handle', () => {
+    const wm: WatermarkState = { ...DEFAULT_WATERMARK, text: 'KOPIA', x: 0.2, y: 0.2, w: 0.4, h: 0.4, rotation: 0 }
+    const { root, onPatch } = setup(wm)
+    stubRect(root, DISPLAY.width, DISPLAY.height)
+    const handle = root.querySelector('[aria-label="Rotate watermark"]') as HTMLElement
+    expect(handle).not.toBeNull()
+
+    // Center of box in screen coords: left=0, top=0, width=400, height=240
+    // box center = (0.2+0.2)*400=160, (0.2+0.2)*240=96
+    firePointer(handle, 'pointerdown', 160, 40) // directly above center (angle -90deg)
+    firePointer(root, 'pointermove', 216, 96)  // to the right of center (angle 0deg)
+
+    expect(onPatch).toHaveBeenCalled()
+    const patch = onPatch.mock.calls[0][0]
+    expect(typeof patch.rotation).toBe('number')
+    // From -90 to 0 => +90 degrees
+    expect(patch.rotation).toBeCloseTo(90, 0)
   })
 
   it('clamps a move that would push the box outside the canvas', () => {

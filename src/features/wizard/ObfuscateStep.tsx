@@ -1,4 +1,4 @@
-import { Show, type JSX } from 'solid-js'
+import { Show, createSignal, type JSX } from 'solid-js'
 import { useT } from '../../i18n'
 import {
   useEditorState,
@@ -54,12 +54,23 @@ const SHOW_HIGH_ACCURACY = false
 export function ObfuscateStep(props: ObfuscateStepProps): JSX.Element {
   const t = useT()
   const state = useEditorState()
+  const [selectedBarId, setSelectedBarId] = createSignal<string | null>(null)
 
   const crop = () => state.corrected()[props.side]
   const sideBars = () => state.bars()[props.side]
   const sideBw = () => state.bw()[props.side]
   const sideWatermark = () => state.watermark()[props.side]
   const sideSuggestions = () => state.suggestions()[props.side]
+
+  function handleAddOrRemoveBar() {
+    const selected = selectedBarId()
+    if (selected) {
+      removeBar(props.side, selected)
+      setSelectedBarId(null)
+      return
+    }
+    addManualBar(props.side, DEFAULT_MANUAL_BAR_RECT)
+  }
 
   function handleHighAccuracyToggle(e: Event) {
     const input = e.currentTarget as HTMLInputElement
@@ -129,6 +140,8 @@ export function ObfuscateStep(props: ObfuscateStepProps): JSX.Element {
           bars={sideBars()}
           bw={sideBw()}
           watermark={sideWatermark()}
+          selectedBarId={selectedBarId()}
+          onBarSelect={setSelectedBarId}
           onBarMove={(id, rect) => moveBar(props.side, id, rect)}
           onBarRemove={(id) => removeBar(props.side, id)}
           onWatermarkPatch={(patch: Partial<WatermarkState>) =>
@@ -158,10 +171,10 @@ export function ObfuscateStep(props: ObfuscateStepProps): JSX.Element {
         <div class="flex gap-2">
           <button
             type="button"
-            class="btn btn-soft flex-1"
-            onClick={() => addManualBar(props.side, DEFAULT_MANUAL_BAR_RECT)}
+            class={`btn flex-1 ${selectedBarId() ? 'btn-outline border-red-500 text-red-600 dark:border-red-500 dark:text-red-400' : 'btn-soft'}`}
+            onClick={handleAddOrRemoveBar}
           >
-            {t('editor.addBar')}
+            {selectedBarId() ? t('editor.removeBar') : t('editor.addBar')}
           </button>
           <button
             type="button"

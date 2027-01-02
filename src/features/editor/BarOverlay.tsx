@@ -1,13 +1,15 @@
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js'
 import type { RedactionBar } from '../../models/types'
 import { MIN_BAR_SIZE, REDACTION_COLOR } from '../../models/constants'
-import { useT } from '../../i18n'
 
 interface BarOverlayProps {
   bars: RedactionBar[]
   canvasSize: { width: number; height: number }
   onBarMove: (id: string, rect: { x: number; y: number; w: number; h: number }) => void
   onBarRemove: (id: string) => void
+  /** Controlled selection (owned by ObfuscateStep). When omitted, selection is internal. */
+  selectedId?: string | null
+  onSelect?: (id: string | null) => void
 }
 
 // Minimum bar size is MIN_BAR_SIZE (models/constants.ts).
@@ -15,22 +17,70 @@ interface BarOverlayProps {
 // select the bar, never nudge it.
 const DRAG_THRESHOLD = 4
 
+type ResizeHandle = 'tl' | 't' | 'tr' | 'r' | 'br' | 'b' | 'bl' | 'l'
+
+// Handles are offset outward from the bar edge so they don't cover small bars.
+const HANDLE_OFFSET = '-34px'
+const HANDLE_MARGIN = '-22px'
+const HANDLES: { id: ResizeHandle; cursor: string; style: Record<string, string> }[] = [
+  { id: 'tl', cursor: 'nwse-resize', style: { top: HANDLE_OFFSET, left: HANDLE_OFFSET } },
+  { id: 't', cursor: 'ns-resize', style: { top: HANDLE_OFFSET, left: '50%', margin: `0 0 0 ${HANDLE_MARGIN}` } },
+  { id: 'tr', cursor: 'nesw-resize', style: { top: HANDLE_OFFSET, right: HANDLE_OFFSET } },
+  { id: 'r', cursor: 'ew-resize', style: { top: '50%', right: HANDLE_OFFSET, margin: `${HANDLE_MARGIN} 0 0 0` } },
+  { id: 'br', cursor: 'nwse-resize', style: { bottom: HANDLE_OFFSET, right: HANDLE_OFFSET } },
+  { id: 'b', cursor: 'ns-resize', style: { bottom: HANDLE_OFFSET, left: '50%', margin: `0 0 0 ${HANDLE_MARGIN}` } },
+  { id: 'bl', cursor: 'nesw-resize', style: { bottom: HANDLE_OFFSET, left: HANDLE_OFFSET } },
+  { id: 'l', cursor: 'ew-resize', style: { top: '50%', left: HANDLE_OFFSET, margin: `${HANDLE_MARGIN} 0 0 0` } },
+]
+
+function clampResize(
+  handle: ResizeHandle,
+  start: { x: number; y: number; w: number; h: number },
+  dx: number,
+  dy: number,
+): { x: number; y: number; w: number; h: number } {
+  let { x, y, w, h } = start
+  const affectsL = handle.includes('l')
+  const affectsR = handle.includes('r')
+  const affectsT = handle === 't' || handle === 'tl' || handle === 'tr'
+  const affectsB = handle === 'b' || handle === 'bl' || handle === 'br'
+
+  if (affectsR) w = start.w + dx
+  if (affectsL) { w = start.w - dx; x = start.x + dx }
+  if (affectsB) h = start.h + dy
+  if (affectsT) { h = start.h - dy; y = start.y + dy }
+
+  if (w < MIN_BAR_SIZE) { if (affectsL) x = start.x + start.w - MIN_BAR_SIZE; w = MIN_BAR_SIZE }
+  if (h < MIN_BAR_SIZE) { if (affectsT) y = start.y + start.h - MIN_BAR_SIZE; h = MIN_BAR_SIZE }
+
+  if (x < 0) { if (affectsL) w = w + x; x = 0 }
+  if (y < 0) { if (affectsT) h = h + y; y = 0 }
+  if (x + w > 1) { if (affectsR) w = 1 - x; else x = 1 - w }
+  if (y + h > 1) { if (affectsB) h = 1 - y; else y = 1 - h }
+
+  w = Math.max(MIN_BAR_SIZE, w)
+  h = Math.max(MIN_BAR_SIZE, h)
+  if (x + w > 1) x = 1 - w
+  if (y + h > 1) y = 1 - h
+  return { x, y, w, h }
+}
+
 type DragState =
   | { mode: 'move'; id: string; startX: number; startY: number; startRect: { width: number; height: number }; armed: boolean }
-  | { mode: 'resize'; id: string; startX: number; startY: number; startRect: { width: number; height: number }; armed: boolean }
+  | { mode: 'resize'; id: string; handle: ResizeHandle; startX: number; startY: number; startRect: { width: number; height: number }; startBox: { x: number; y: number; w: number; h: number } }
   | null
 
 export function BarOverlay(props: BarOverlayProps) {
-  const t = useT()
   const [drag, setDrag] = createSignal<DragState>(null)
   // Selection model: only the SELECTED bar is draggable and shows its
-  // controls (delete chip + resize handle). Every gesture then has exactly
-  // one meaning — the old layout stacked a 44px remove button and a 44px
-  // resize handle on the same bar edge (overlapping on short bars) and let
-  // the remove button's pointerdown arm the move-drag, so one intent often
-  // fired another. Controls now exist on one bar at a time and never
+  // resize handles. Controls exist on one bar at a time and never
   // compete with a neighbouring bar's hit zones.
-  const [selectedId, setSelectedId] = createSignal<string | null>(null)
+  const [internalSelectedId, setInternalSelectedId] = createSignal<string | null>(null)
+  const selectedId = () => (props.selectedId !== undefined ? props.selectedId : internalSelectedId())
+  const setSelectedId = (id: string | null) => {
+    if (props.onSelect) props.onSelect(id)
+    if (props.selectedId === undefined) setInternalSelectedId(id)
+  }
 
   // A selection pointing at a removed/replaced bar (reset, delete) clears.
   createEffect(() => {
@@ -58,7 +108,7 @@ export function BarOverlay(props: BarOverlayProps) {
   // pen — the app is mobile-first, and mouse-only dragging makes bars
   // unmovable on phones. Pointer capture keeps the drag alive when the
   // pointer leaves the bar or the overlay.
-  function beginDrag(e: PointerEvent, bar: RedactionBar, mode: 'move' | 'resize') {
+  function beginDrag(e: PointerEvent, bar: RedactionBar, mode: 'move' | 'resize', handle?: ResizeHandle) {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
@@ -81,16 +131,28 @@ export function BarOverlay(props: BarOverlayProps) {
       height: rootRect && rootRect.height > 0 ? rootRect.height : props.canvasSize.height,
     }
     // A move press is "armed" only after the pointer travels past the
-    // threshold (a tap selects, it does not move). The resize handle is an
-    // explicit control — it drags immediately.
-    setDrag({
-      mode,
-      id: bar.id,
-      startX: e.clientX,
-      startY: e.clientY,
-      startRect,
-      armed: mode === 'resize',
-    })
+    // threshold (a tap selects, it does not move). Resize handles are
+    // explicit controls — they drag immediately.
+    if (mode === 'resize' && handle) {
+      setDrag({
+        mode: 'resize',
+        id: bar.id,
+        handle,
+        startX: e.clientX,
+        startY: e.clientY,
+        startRect,
+        startBox: { x: bar.x, y: bar.y, w: bar.w, h: bar.h },
+      })
+    } else {
+      setDrag({
+        mode: 'move',
+        id: bar.id,
+        startX: e.clientX,
+        startY: e.clientY,
+        startRect,
+        armed: false,
+      })
+    }
   }
 
   function handlePointerMove(e: PointerEvent) {
@@ -99,39 +161,38 @@ export function BarOverlay(props: BarOverlayProps) {
     const bar = props.bars.find((b) => b.id === d.id)
     if (!bar) return
 
-    // Tap-vs-drag threshold: below it a move press has not committed to a
-    // drag, so a selection tap never nudges the bar.
-    if (!d.armed) {
-      const dist = Math.hypot(e.clientX - d.startX, e.clientY - d.startY)
-      if (dist < DRAG_THRESHOLD) return
-    }
-
-    // Delta in normalized coordinates, measured from the pointer-DOWN point
-    // so the bar tracks the finger exactly on the first armed move.
-    const deltaX = (e.clientX - d.startX) / d.startRect.width
-    const deltaY = (e.clientY - d.startY) / d.startRect.height
-
     if (d.mode === 'move') {
+      // Tap-vs-drag threshold: below it a move press has not committed to a
+      // drag, so a selection tap never nudges the bar.
+      if (!d.armed) {
+        const dist = Math.hypot(e.clientX - d.startX, e.clientY - d.startY)
+        if (dist < DRAG_THRESHOLD) return
+      }
+
+      // Delta in normalized coordinates, measured from the pointer-DOWN point
+      // so the bar tracks the finger exactly on the first armed move.
+      const deltaX = (e.clientX - d.startX) / d.startRect.width
+      const deltaY = (e.clientY - d.startY) / d.startRect.height
+
       props.onBarMove(d.id, {
         x: Math.max(0, Math.min(1 - bar.w, bar.x + deltaX)),
         y: Math.max(0, Math.min(1 - bar.h, bar.y + deltaY)),
         w: bar.w,
         h: bar.h,
       })
-    } else {
-      props.onBarMove(d.id, {
-        x: bar.x,
-        y: bar.y,
-        w: Math.max(MIN_BAR_SIZE, Math.min(1 - bar.x, bar.w + deltaX)),
-        h: Math.max(MIN_BAR_SIZE, Math.min(1 - bar.y, bar.h + deltaY)),
-      })
+
+      // Re-baseline per move (BarOverlay pattern, review I6): each patch lands
+      // on an already-patched (possibly clamped) value, so accumulating the
+      // delta from pointer-down would re-apply the clamped-away amount and
+      // offset the box from the pointer ("sticks then jumps" on reversal).
+      setDrag({ ...d, armed: true, startX: e.clientX, startY: e.clientY })
+      return
     }
 
-    // Re-baseline per move (BarOverlay pattern, review I6): each patch lands
-    // on an already-patched (possibly clamped) value, so accumulating the
-    // delta from pointer-down would re-apply the clamped-away amount and
-    // offset the box from the pointer ("sticks then jumps" on reversal).
-    setDrag({ ...d, armed: true, startX: e.clientX, startY: e.clientY })
+    // Resize: absolute delta from startBox (no re-baseline needed).
+    const dx = (e.clientX - d.startX) / d.startRect.width
+    const dy = (e.clientY - d.startY) / d.startRect.height
+    props.onBarMove(d.id, clampResize(d.handle, d.startBox, dx, dy))
   }
 
   function endDrag() {
@@ -169,52 +230,23 @@ export function BarOverlay(props: BarOverlayProps) {
             onPointerDown={(e) => beginDrag(e, bar, 'move')}
           >
             <Show when={selectedId() === bar.id}>
-              {/* Delete chip: anchored above the bar, flipped below when the
-                  bar hugs the top edge and left-anchored when it hugs the
-                  left, so it always stays inside the stage. Offsets are
-                  bar-relative px (this wrapper lives inside the bar) — stage
-                  percentages would resolve against the bar's own height
-                  and drop the chip onto the bar, covering the grab area.
-                  The wrapper eats pointerdown — pressing the chip must
-                  never arm a move-drag. */}
-              <div
-                class="absolute z-10"
-                style={{
-                  top: bar.y * 100 >= 12 ? '-36px' : 'calc(100% + 4px)',
-                  ...((bar.x + bar.w) * 100 < 40 ? { left: '0' } : { right: '0' }),
-                  'touch-action': 'none',
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  class="flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 shadow-md hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setSelectedId(null)
-                    props.onBarRemove(bar.id)
+              {/* Resize handles (8): 44px touch targets with visible dots. */}
+              {HANDLES.map((h) => (
+                <div
+                  class="absolute flex items-center justify-center pointer-events-auto"
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    ...h.style,
+                    cursor: h.cursor,
+                    'touch-action': 'none',
                   }}
-                  aria-label={t('editor.removeBar')}
+                  onPointerDown={(e) => beginDrag(e, bar, 'resize', h.id)}
+                  aria-hidden="true"
                 >
-                  <span class="text-sm font-bold text-gray-700 dark:text-gray-200" aria-hidden="true">
-                    ×
-                  </span>
-                  <span class="text-xs font-medium text-gray-700 dark:text-gray-200">
-                    {t('editor.removeBar')}
-                  </span>
-                </button>
-              </div>
-
-              {/* Resize handle (bottom-right): 44px touch target around a
-                  visible corner dot. Selected bar only. */}
-              <div
-                class="absolute -bottom-3 -right-3 w-11 h-11 flex items-end justify-end cursor-nwse-resize"
-                style={{ 'touch-action': 'none' }}
-                onPointerDown={(e) => beginDrag(e, bar, 'resize')}
-                aria-hidden="true"
-              >
-                <span class="w-4 h-4 m-1 bg-white rounded-full shadow" />
-              </div>
+                  <span class="block h-3 w-3 rounded-full bg-white shadow border border-gray-300" />
+                </div>
+              ))}
             </Show>
           </div>
         )}
